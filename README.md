@@ -40,6 +40,21 @@ nvim
 
 If either link destination already exists, move it aside before creating the link. If you clone elsewhere, use that path in the links. On macOS, Ghostty also reads `~/Library/Application Support/com.mitchellh.ghostty/config.ghostty` after the XDG config; move that file aside if it overrides this config. Plugins install on first launch; use `:Mason` to install language servers and formatters for the languages you use.
 
+## Zsh
+
+`zsh/.zshrc` holds the shared shell config (Oh My Zsh, nvm, bun, direnv). Link it:
+
+```sh
+ln -s "$HOME/.dotfiles/zsh/.zshrc" "$HOME/.zshrc"
+```
+
+Put tokens, API keys and machine-specific settings in `~/.zshrc.local`. The shared config sources it at the end, and it is never committed:
+
+```sh
+touch "$HOME/.zshrc.local" && chmod 600 "$HOME/.zshrc.local"
+echo 'export GITHUB_TOKEN="..."' >> "$HOME/.zshrc.local"
+```
+
 ## Ghostty font
 
 The repo includes the regular **JetBrainsMono Nerd Font Mono** in `iterm/JetBrains Mono Regular Nerd Font Complete Mono.ttf`. Install it for your user before starting Ghostty. The linked Ghostty config selects this font at size 12; it also enables Neovim's Nerd Font icons.
