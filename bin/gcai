@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# gcai — draft a commit message for the staged changes with Claude, then commit.
+#
+#   gcai        draft, open it in your editor, commit on save (empty message aborts)
+#   gcai -y     draft and commit without opening the editor
+#   gcai -p     only print the draft; no commit
+#
+# In Sweeply repos (origin under serviceberegneren/) Claude also searches
+# Linear, read-only, for the issue the change belongs to and ends the body
+# with "Fixes SWE-123" or "Refs SWE-123". GCAI_LINEAR_TEAM sets the team key
+# for other repos; GCAI_LINEAR_TEAM=none turns the lookup off.
+#
+# GCAI_MODEL picks the model (default: sonnet).
+set -euo pipefail
+
+mode=edit
+case "${1:-}" in
+  -y) mode=yes ;;
+  -p) mode=print ;;
+  "") ;;
+  *) echo "usage: gcai [-y | -p]" >&2; exit 2 ;;
+esac
+
+git rev-parse --git-dir >/dev/null
+if git diff --cached --quiet; then
+  echo "gcai: nothing staged (git add first)" >&2
+  exit 1
+fi
+
+# Lockfiles are listed in the stat but left out of the diff body.
+exclude=(':(exclude)bun.lock' ':(exclude)*.lock' ':(exclude)*-lock.json' ':(exclude)*-lock.yaml')
+
+input=$(
+  echo "## Recent commits (match this style)"
+  git log -5 --format='---%n%B' 2>/dev/null || true
+  echo
+  echo "## Staged files"
+  git diff --cached --stat=200
+  echo
+  echo "## Staged diff"
+  git diff --cached -- ':/' "${exclude[@]}"
+)
+
+prompt='Write a git commit message for the staged diff on stdin.
+- First line: conventional commit subject, type(scope): summary, max 72 chars, lowercase after the colon, no period.
+- Blank line, then a body wrapped at 72 chars. For a small change, one short paragraph. For a larger change, "- " bullets grouped by feature.
+- Describe what changed for the user or system and why, in plain words. No file-by-file listing, no test counts, no mention of formatting-only changes.
+- Output only the commit message. No code fences, no preamble.'
+
+team=${GCAI_LINEAR_TEAM:-}
+if [ -z "$team" ]; then
+  case "$(git remote get-url origin 2>/dev/null || true)" in
+    *serviceberegneren/*) team=SWE ;;
+  esac
+fi
+[ "$team" = none ] && team=
+
+if [ -z "$team" ]; then
+  echo "gcai: drafting message…" >&2
+  msg=$(printf '%s' "$input" | claude -p "$prompt" \
+    --model "${GCAI_MODEL:-sonnet}" \
+    --tools "" \
+    --strict-mcp-config \
+    --no-session-persistence)
+else
+  branch=$(git branch --show-current 2>/dev/null || true)
+  prompt+="
+- Linear: find the issue in team $team that this change belongs to. The current branch is \"${branch:-detached}\"; a key in it such as ${team,,}-123 names the issue. Otherwise search open issues (Triage, Backlog, Todo, In Progress, In Review) with list_issues using a few keywords from the change, and read a candidate with get_issue when the title alone is not enough.
+- Only link an issue whose description clearly matches this change. Never guess or invent a key. If nothing matches, add no line.
+- End the body with one line naming the matched issues: \"Fixes $team-123\" when this commit finishes the issue, \"Refs $team-123\" when it is partial or only related. Use Refs when unsure, and for follow-ups to an issue that is already Done. Several issues share one line: \"Fixes $team-123, $team-124\". Use both a Fixes and a Refs line only when both apply.
+- Do not change anything in Linear."
+  linear=mcp__claude_ai_Linear__
+  echo "gcai: drafting message and checking Linear ($team)…" >&2
+  # The claude.ai Linear connector only loads in a trusted directory, so this
+  # runs in the repo without --strict-mcp-config. dontAsk denies every tool
+  # that is not allowed, which keeps the lookup read-only.
+  msg=$(printf '%s' "$input" | claude -p "$prompt" \
+    --model "${GCAI_MODEL:-sonnet}" \
+    --tools "" \
+    --permission-mode dontAsk \
+    --allowedTools "${linear}list_issues" "${linear}get_issue" \
+    --no-session-persistence)
+fi
+
+if [ -z "${msg//[[:space:]]/}" ]; then
+  echo "gcai: Claude returned an empty message" >&2
+  exit 1
+fi
+
+if [ "$mode" = print ]; then
+  printf '%s\n' "$msg"
+  exit 0
+fi
+
+msgfile=$(mktemp)
+trap 'rm -f "$msgfile"' EXIT
+printf '%s\n' "$msg" >"$msgfile"
+
+if [ "$mode" = yes ]; then
+  git commit -F "$msgfile"
+else
+  git commit -e -F "$msgfile"
+fi

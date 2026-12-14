@@ -55,6 +55,27 @@ touch "$HOME/.zshrc.local" && chmod 600 "$HOME/.zshrc.local"
 echo 'export GITHUB_TOKEN="..."' >> "$HOME/.zshrc.local"
 ```
 
+## Scripts
+
+`bin/` holds small commands. Link each one into `~/.local/bin`:
+
+```sh
+mkdir -p "$HOME/.local/bin"
+ln -s "$HOME/.dotfiles/bin/gcai" "$HOME/.local/bin/gcai"
+```
+
+`gcai` asks Claude Code to write a commit message for the staged changes. It needs the `claude` CLI signed in. The message follows the repository's recent commits: a conventional-commit subject and a short body.
+
+```sh
+gcai        # open the draft in $EDITOR; save to commit, empty it to cancel
+gcai -y     # commit without opening the editor
+gcai -p     # print the draft only
+```
+
+It uses Sonnet by default; set `GCAI_MODEL=opus` for a stronger model. Lockfile contents are left out of the diff it reads.
+
+In Sweeply repos (origin under `serviceberegneren/`) it also searches Linear for the issue the change belongs to, starting from a key in the branch name, and ends the body with `Fixes SWE-123` or `Refs SWE-123`. It only reads Linear, through the claude.ai Linear connector, so `claude` must be run once in the repo to trust it. Set `GCAI_LINEAR_TEAM=<key>` to use another team, or `GCAI_LINEAR_TEAM=none` to skip the lookup.
+
 ## Ghostty font
 
 The repo includes the regular **JetBrainsMono Nerd Font Mono** in `iterm/JetBrains Mono Regular Nerd Font Complete Mono.ttf`. Install it for your user before starting Ghostty. The linked Ghostty config selects this font at size 12; it also enables Neovim's Nerd Font icons.
